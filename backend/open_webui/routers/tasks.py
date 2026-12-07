@@ -57,6 +57,7 @@ TASK_CONFIG_KEYS = {
     'ENABLE_SEARCH_QUERY_GENERATION': 'task.query.search.enable',
     'ENABLE_RETRIEVAL_QUERY_GENERATION': 'task.query.retrieval.enable',
     'QUERY_GENERATION_PROMPT_TEMPLATE': 'task.query.prompt_template',
+    'ENABLE_TOOLS_FUNCTION_CALLING': 'task.tools.enable',
     'TOOLS_FUNCTION_CALLING_PROMPT_TEMPLATE': 'task.tools.prompt_template',
     'ENABLE_VOICE_MODE_PROMPT': 'task.voice.prompt.enable',
     'VOICE_MODE_PROMPT_TEMPLATE': 'task.voice.prompt_template',
@@ -125,6 +126,8 @@ class TaskConfigForm(BaseModel):
     ENABLE_SEARCH_QUERY_GENERATION: bool
     ENABLE_RETRIEVAL_QUERY_GENERATION: bool
     QUERY_GENERATION_PROMPT_TEMPLATE: str
+    # lowtouch.ai: optional, so the admin UI (which doesn't send it) keeps the stored value
+    ENABLE_TOOLS_FUNCTION_CALLING: Optional[bool] = None
     TOOLS_FUNCTION_CALLING_PROMPT_TEMPLATE: str
     ENABLE_VOICE_MODE_PROMPT: bool
     VOICE_MODE_PROMPT_TEMPLATE: Optional[str]
@@ -133,6 +136,8 @@ class TaskConfigForm(BaseModel):
 @router.post('/config/update')
 async def update_task_config(request: Request, form_data: TaskConfigForm, user=Depends(get_admin_user)):
     data = form_data.model_dump()
+    if data.get('ENABLE_TOOLS_FUNCTION_CALLING') is None:
+        data.pop('ENABLE_TOOLS_FUNCTION_CALLING', None)   # not sent: leave the stored value as it is
     if data['AUTOCOMPLETE_GENERATION_INPUT_MAX_LENGTH'] is None:
         data['AUTOCOMPLETE_GENERATION_INPUT_MAX_LENGTH'] = AUTOCOMPLETE_GENERATION_INPUT_MAX_LENGTH
     await Config.upsert(config_updates(data, TASK_CONFIG_KEYS))

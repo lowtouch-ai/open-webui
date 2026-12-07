@@ -2950,7 +2950,9 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                 ]
                 if inlet_filter_tools:
                     form_data['tools'].extend(inlet_filter_tools)
-            else:
+            elif await Config.get('task.tools.enable'):
+                # lowtouch.ai: the non-native tool-selection preflight runs only when ENABLE_TOOLS_FUNCTION_CALLING
+                # is on (default off, as in production 0.8.5).
                 # If the function calling is not native, then call the tools function calling handler
                 try:
                     form_data, flags = await chat_completion_tools_handler(
