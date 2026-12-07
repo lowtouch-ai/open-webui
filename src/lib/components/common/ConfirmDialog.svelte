@@ -228,6 +228,7 @@
 								: 'bg-base-100 hover:bg-base-100/70 text-base-800 dark:bg-base-850 dark:hover:bg-base-850/60 dark:text-base-0'}"
 							on:click={action === 'confirm' ? confirmHandler : cancelHandler}
 							type="button"
+							data-cy={action === 'confirm' ? 'confirm-delete-button' : 'cancel-delete-button'}
 						>
 							{action === 'confirm'
 								? (confirmLabel ?? $i18n.t('Confirm'))

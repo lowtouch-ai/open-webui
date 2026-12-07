@@ -5354,6 +5354,10 @@
 
 		const toolIds = [...selectedToolIds];
 
+		// Extract agent ID from the model
+		const { extractAgentIdFromModel } = await import('$lib/utils/agent-connections');
+		const agentId = extractAgentIdFromModel(model);
+
 		// The backend applies the skill loading setting to menu-selected skills.
 		// Keep mentions in the message so the backend can resolve them.
 		const skillIds = [...selectedSkillIds];
@@ -5436,7 +5440,8 @@
 					follow_up_generation: $settings?.autoFollowUps ?? true
 				}
 			},
-			`${WEBUI_BASE_URL}/api`
+			`${WEBUI_BASE_URL}/api`,
+			agentId
 		).catch(async (error) => {
 			console.log(error);
 

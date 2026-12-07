@@ -101,6 +101,10 @@
 			return;
 		}
 
+		// Extract agent ID from the model
+		const { extractAgentIdFromModel } = await import('$lib/utils/agent-connections');
+		const agentId = extractAgentIdFromModel(model);
+
 		// Build params object, filtering out null/undefined values
 		const activeParams = Object.fromEntries(
 			Object.entries(params).filter(([_, v]) => v !== null && v !== undefined)
@@ -122,7 +126,8 @@
 				].filter((message) => message),
 				...(Object.keys(activeParams).length > 0 ? { params: activeParams } : {})
 			},
-			`${WEBUI_BASE_URL}/api`
+			`${WEBUI_BASE_URL}/api`,
+			agentId
 		);
 
 		let responseMessage;

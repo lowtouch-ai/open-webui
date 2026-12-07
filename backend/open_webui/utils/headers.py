@@ -21,6 +21,7 @@ from open_webui.env import (
 from open_webui.models.groups import Groups
 from open_webui.utils.aws import AWS_SIGV4
 from open_webui.utils.oauth import get_system_oauth_token
+from open_webui.utils.vault import sanitize_vault_keys_header
 
 log = logging.getLogger(__name__)
 
@@ -185,6 +186,8 @@ async def get_headers_and_cookies(
     cookies = getattr(request, 'cookies', {}) if config.get('forward_cookies', False) else {}
     headers = {
         'Content-Type': 'application/json',
+        # Exclude brotli: upstream agent backends may return br-encoded bodies we can't decode.
+        'Accept-Encoding': 'gzip, deflate',
         **(
             {
                 # LICENSE covers this Open WebUI upstream metadata identifier.
@@ -230,6 +233,23 @@ async def get_headers_and_cookies(
     if config.get('headers') and isinstance(config.get('headers'), dict):
         custom_headers = await get_custom_headers(config.get('headers'), user, metadata, request=request)
         headers.update(custom_headers)
+
+    # Forward all x-ltai-* headers from the incoming request upstream.
+    # Normalise x-ltai-vault-keys so the agent name uses sanitized_model/KEY format.
+    model = (metadata or {}).get('model')
+    model_id = model.get('id') if isinstance(model, dict) else model
+    for k, v in (getattr(request, 'headers', None) or {}).items():
+        if k.lower().startswith('x-ltai-'):
+            if k.lower() == 'x-ltai-vault-keys' and model_id:
+                headers[k] = sanitize_vault_keys_header(v, model_id)
+            else:
+                headers[k] = v
+
+    # Headers derived by the chat handler (e.g. x-ltai-file-urls, x-ltai-image-urls)
+    present = {k.lower() for k in headers}
+    for k, v in ((metadata or {}).get('ltai_headers') or {}).items():
+        if k.lower() not in present:
+            headers[k] = v
 
     return headers, cookies
 

@@ -60,6 +60,7 @@
 	import { getBackendConfig, getModels, getVersion } from '$lib/apis';
 	import { getSessionUser, updateUserTimezone, userSignOut } from '$lib/apis/auths';
 	import { getAllTags } from '$lib/apis/chats';
+	import { installClientTimeHeadersFetchPatch } from '$lib/utils/installClientTimeHeadersFetchPatch';
 	import { isTemporaryChatId } from '$lib/utils/chatId';
 	import {
 		addOpenAIConnection,
@@ -912,6 +913,9 @@
 	};
 
 	onMount(async () => {
+		// Attach client time/timezone headers to WebUI API requests
+		installClientTimeHeadersFetchPatch();
+
 		const originalFetch = window.fetch.bind(window);
 		stopTether = await initializeTether(originalFetch);
 		window.fetch = async (input, init) => {

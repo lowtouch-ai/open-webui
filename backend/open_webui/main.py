@@ -151,6 +151,7 @@ from open_webui.models.models import Models, normalize_model_tags
 from open_webui.models.groups import Groups, resolve_group_default_models
 from open_webui.models.users import Users
 from open_webui.routers import (
+    agent_connections,
     apps,
     analytics,
     audio,
@@ -833,6 +834,7 @@ app.include_router(audio.router, prefix='/api/v1/audio', tags=['audio'])
 app.include_router(retrieval.router, prefix='/api/v1/retrieval', tags=['retrieval'])
 
 app.include_router(configs.router, prefix='/api/v1/configs', tags=['configs'])
+app.include_router(agent_connections.router, prefix='/api/v1/agent_connections', tags=['agent_connections'])
 
 from open_webui.env import UVICORN_WORKERS, REDIS_URL
 from open_webui.routers import tether
@@ -1312,12 +1314,48 @@ async def chat_completion(
             is_channel_chat=chat_id.startswith('channel:'),
         )
         approval_resume = getattr(request.state, 'tool_approval_resume', None)
+
+        # Extract LTAI headers (only headers starting with x-ltai-)
+        vault_user_id = request.headers.get('x-ltai-vault-user')
+        vault_keys = request.headers.get('x-ltai-vault-keys')
+        ltai_headers = {k: v for k, v in request.headers.items() if k.lower().startswith('x-ltai-')}
+        log.info(f'[LTAI] incoming ltai headers (keys): {list(ltai_headers.keys())}')
+
+        # Expose file URLs and image references from the current chat to the agent
+        file_urls = [
+            f['url'] for f in (form_data.get('files') or []) if isinstance(f, dict) and f.get('url')
+        ]
+        if file_urls:
+            ltai_headers['x-ltai-file-urls'] = ','.join(file_urls)
+
+        image_http_urls = []
+        image_data_count = 0
+        for message in form_data.get('messages') or []:
+            content = message.get('content') if isinstance(message, dict) else None
+            if not isinstance(content, list):
+                continue
+            for part in content:
+                if isinstance(part, dict) and part.get('type') == 'image_url':
+                    url = (part.get('image_url') or {}).get('url')
+                    if isinstance(url, str):
+                        if url.startswith(('http://', 'https://')):
+                            image_http_urls.append(url)
+                        elif url.startswith('data:'):
+                            image_data_count += 1
+        if image_http_urls:
+            ltai_headers['x-ltai-image-urls'] = ','.join(image_http_urls)
+        if image_data_count:
+            ltai_headers['x-ltai-image-data-count'] = str(image_data_count)
+
         metadata = {
             'model_id': model_id,
             'tool_approval_resume': approval_resume[2]
             if approval_resume and approval_resume[:2] == (chat_id, form_data.get('assistant_message_id'))
             else None,
             'user_id': user.id,
+            'vault_user_id': vault_user_id,
+            'vault_keys': vault_keys,
+            'ltai_headers': ltai_headers,
             'user_agent': request.headers.get('user-agent', '') or '',
             'client_ip': request.client.host if request.client else '',
             'internal': getattr(request.state, 'internal', False) is True,

@@ -30,6 +30,8 @@
 	import ChevronRight from '../icons/ChevronRight.svelte';
 	import DatabaseSettings from '../icons/DatabaseSettings.svelte';
 	import SettingsAlt from '../icons/SettingsAlt.svelte';
+	import AgentConnections from './Settings/AgentConnections.svelte';
+	import Lock from '../icons/Lock.svelte';
 	import UserCircle from '../icons/UserCircle.svelte';
 	import SoundHigh from '../icons/SoundHigh.svelte';
 	import InfoCircle from '../icons/InfoCircle.svelte';
@@ -44,6 +46,7 @@
 	import AdminGeneral from '$lib/components/admin/Settings/General.svelte';
 	import AdminAuthentication from '$lib/components/admin/Settings/Authentication.svelte';
 	import AdminConnections from '$lib/components/admin/Settings/Connections.svelte';
+	import AdminAgentConnections from '$lib/components/admin/Settings/AgentConnections.svelte';
 	import AdminModels from '$lib/components/admin/Settings/Models.svelte';
 	import AdminSubagents from '$lib/components/admin/Settings/Subagents.svelte';
 	import AdminAnalytics from '$lib/components/admin/Analytics.svelte';
@@ -143,6 +146,7 @@
 		notifications: $i18n.t('Basics'),
 		shortcuts: $i18n.t('Basics'),
 		connections: $i18n.t('Services'),
+		'agent-connections': $i18n.t('Services'),
 		tools: $i18n.t('Services'),
 		personalization: $i18n.t('Preferences'),
 		audio: $i18n.t('Preferences'),
@@ -158,6 +162,7 @@
 		'admin:authentication': $i18n.t('System'),
 		'admin:interface': $i18n.t('System'),
 		'admin:connections': $i18n.t('AI'),
+		'admin:agent-connections': $i18n.t('AI'),
 		'admin:models': $i18n.t('AI'),
 		'admin:subagents': $i18n.t('AI'),
 		'admin:integrations': $i18n.t('Tools'),
@@ -213,6 +218,12 @@
 			titleKey: 'settings.personal.shortcuts.title',
 			title: $i18n.t('settings.personal.shortcuts.title'),
 			searchPrefixes: ['settings.personal.shortcuts.']
+		},
+		{
+			id: 'agent-connections',
+			titleKey: 'Agent Connections',
+			title: $i18n.t('Agent Connections'),
+			searchPrefixes: ['agent-connections.']
 		},
 		{
 			id: 'personalization',
@@ -282,6 +293,12 @@
 			titleKey: 'settings.admin.connections.title',
 			title: $i18n.t('settings.admin.connections.title'),
 			searchPrefixes: ['settings.admin.connections.']
+		},
+		{
+			id: 'admin:agent-connections',
+			titleKey: 'Agent Connections',
+			title: $i18n.t('Agent Connections'),
+			searchPrefixes: ['agent-connections.']
 		},
 		{
 			id: 'admin:models',
@@ -647,6 +664,19 @@
 								<Face className="size-3.5" strokeWidth="2" />
 								<span>{$i18n.t('settings.personal.personalization.title')}</span>
 							</button>
+						{:else if tabId === 'agent-connections'}
+							<button
+								role="tab"
+								aria-controls="tab-agent-connections"
+								aria-selected={selectedTab === 'agent-connections'}
+								class={tabButtonClass(selectedTab === 'agent-connections')}
+								on:click={() => {
+									selectTab('agent-connections');
+								}}
+							>
+								<Lock className="size-3.5" strokeWidth="2" />
+								<span>{$i18n.t('Agent Connections')}</span>
+							</button>
 						{:else if tabId === 'audio'}
 							<button
 								role="tab"
@@ -820,6 +850,13 @@
 				<Notifications {saveSettings} />
 			{:else if selectedTab === 'shortcuts'}
 				<Shortcuts {saveSettings} />
+			{:else if selectedTab === 'agent-connections'}
+				<AgentConnections
+					saveSettings={async (updated) => {
+						await saveSettings(updated);
+						toast.success($i18n.t('Settings saved successfully!'));
+					}}
+				/>
 			{:else if selectedTab === 'personalization'}
 				<Personalization
 					{saveSettings}
@@ -855,6 +892,12 @@
 			{:else if selectedTab === 'admin:connections'}
 				<AdminConnections
 					on:save={() => {
+						toast.success($i18n.t('Settings saved successfully!'));
+					}}
+				/>
+			{:else if selectedTab === 'admin:agent-connections'}
+				<AdminAgentConnections
+					onSave={() => {
 						toast.success($i18n.t('Settings saved successfully!'));
 					}}
 				/>

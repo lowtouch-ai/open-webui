@@ -32,17 +32,29 @@
 	let durationSeconds = 0;
 	let durationCounter = null;
 
+	let isPaused = false;
+
+	$: isWebSpeechEngine = ($config?.audio?.stt?.engine ?? '') === 'web' || (($settings?.audio?.stt?.engine ?? '') === 'web');
+
 	let transcription = '';
 
 	const startDurationCounter = () => {
+		if (durationCounter) {
+			return;
+		}
 		durationCounter = setInterval(() => {
 			durationSeconds++;
 		}, 1000);
 	};
 
-	const stopDurationCounter = () => {
-		clearInterval(durationCounter);
-		durationSeconds = 0;
+	const stopDurationCounter = (reset = true) => {
+		if (durationCounter) {
+			clearInterval(durationCounter);
+			durationCounter = null;
+		}
+		if (reset) {
+			durationSeconds = 0;
+		}
 	};
 
 	$: if (recording) {
@@ -146,7 +158,7 @@
 			const processFrame = () => {
 				if (!recording || loading) return;
 
-				if (recording && !loading) {
+				if (!isPaused) {
 					analyser.getByteTimeDomainData(timeDomainData);
 					analyser.getByteFrequencyData(domainData);
 
@@ -217,6 +229,9 @@
 
 	const startRecording = async () => {
 		loading = true;
+		isPaused = false;
+		stopDurationCounter();
+		startDurationCounter();
 
 		try {
 			if (displayMedia) {
@@ -392,7 +407,7 @@
 	};
 
 	const stopRecording = async () => {
-		if (recording && mediaRecorder) {
+		if (recording && mediaRecorder && mediaRecorder.state !== 'inactive') {
 			await mediaRecorder.stop();
 		}
 
@@ -401,7 +416,7 @@
 		}
 
 		await releaseWakeLock();
-
+		isPaused = false;
 		stopDurationCounter();
 		audioChunks = [];
 		visualizerData = Array(VISUALIZER_BUFFER_LENGTH).fill(0);
@@ -419,10 +434,12 @@
 		loading = true;
 		confirmed = true;
 
-		if (recording && mediaRecorder) {
+		if (recording && mediaRecorder && mediaRecorder.state !== 'inactive') {
 			await mediaRecorder.stop();
 		}
-		clearInterval(durationCounter);
+
+		isPaused = false;
+		stopDurationCounter();
 
 		await releaseWakeLock();
 
@@ -433,6 +450,34 @@
 
 		stream = null;
 		closeAudioContext();
+	};
+
+	const pauseRecording = () => {
+		if (mediaRecorder && mediaRecorder.state === 'recording') {
+			mediaRecorder.pause();
+			stopDurationCounter(false);
+			isPaused = true;
+		}
+	};
+
+	const resumeRecording = () => {
+		if (mediaRecorder && mediaRecorder.state === 'paused') {
+			mediaRecorder.resume();
+			isPaused = false;
+			startDurationCounter();
+		}
+	};
+
+	const togglePause = () => {
+		if (!mediaRecorder || loading || isWebSpeechEngine) {
+			return;
+		}
+
+		if (isPaused) {
+			resumeRecording();
+		} else {
+			pauseRecording();
+		}
 	};
 
 	let resizeObserver;
@@ -509,7 +554,9 @@
 			aria-hidden="true"
 			class="size-1.5 rounded-full {loading
 				? 'bg-base-300 dark:bg-base-600'
-				: 'animate-pulse bg-red-500'}"
+				: isPaused
+					? 'bg-red-500'
+					: 'animate-pulse bg-red-500'}"
 		></span>
 		<span class="text-[0.8125rem] tabular-nums text-base-600 dark:text-base-300">
 			{loading ? $i18n.t('Processing...') : formatSeconds(durationSeconds)}
@@ -532,6 +579,30 @@
 			{/each}
 		</div>
 	</div>
+
+	<!-- lowtouch.ai: pause / resume (not available for the browser speech engine) -->
+	{#if !isWebSpeechEngine && !loading}
+		<button
+			type="button"
+			class="flex size-[1.875rem] shrink-0 items-center justify-center rounded-full text-base-700 transition hover:bg-base-100/40 dark:text-base-0 dark:hover:bg-base-800/40"
+			aria-label={isPaused ? $i18n.t('Resume recording') : $i18n.t('Pause recording')}
+			on:click={() => {
+				togglePause();
+			}}
+		>
+			{#if isPaused}
+				<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="size-4">
+					<path d="M5.25 4.5v15l13.5-7.5-13.5-7.5z" />
+				</svg>
+			{:else}
+				<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="size-4">
+					<path
+						d="M6.75 5.25h2.5c.414 0 .75.336.75.75v12a.75.75 0 01-.75.75h-2.5a.75.75 0 01-.75-.75v-12c0-.414.336-.75.75-.75zM14.75 5.25h2.5c.414 0 .75.336.75.75v12a.75.75 0 01-.75.75h-2.5a.75.75 0 01-.75-.75v-12c0-.414.336-.75.75-.75z"
+					/>
+				</svg>
+			{/if}
+		</button>
+	{/if}
 
 	{#if loading}
 		<div class="flex size-[1.875rem] shrink-0 items-center justify-center text-base-500">
