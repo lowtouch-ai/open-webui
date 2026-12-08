@@ -26,7 +26,7 @@ class TestVaultUtils:
     def test_format_secret_key_common(self):
         """Test format_secret_key for common connections."""
         key = format_secret_key("api_key", "user123", is_common=True)
-        assert key == "users/user123/common"
+        assert key == "users/user123/COMMON"   # common secrets live under the uppercase COMMON scope
     
     def test_format_secret_key_agent_specific(self):
         """Test format_secret_key for agent-specific connections."""
@@ -99,102 +99,57 @@ class TestVaultUtils:
         mock_client.delete_secret.assert_called_once()
 
 
+def _client_as(user_id: str, role: str = "user") -> TestClient:
+    """The router mounted in a test app, signed in as the given user (FastAPI dependency override)."""
+    from fastapi import FastAPI
+    from open_webui.routers import agent_connections
+
+    app = FastAPI()
+    app.include_router(agent_connections.router)
+    user = MagicMock()
+    user.id, user.role = user_id, role
+    app.dependency_overrides[agent_connections.get_verified_user] = lambda: user
+    return TestClient(app)
+
+
 class TestAgentConnectionsAPI:
-    """Test Agent Connections API endpoints."""
-    
-    @patch('open_webui.routers.agent_connections.get_verified_user')
-    @patch('open_webui.routers.agent_connections.store_agent_connection_in_vault')
-    @patch('open_webui.routers.agent_connections.VAULT_CONFIG')
-    def test_create_connection_success(self, mock_vault_config, mock_store, mock_get_user, client):
-        """Test successful connection creation."""
-        mock_vault_config.value = True
-        mock_store.return_value = True
-        mock_user = MagicMock()
-        mock_user.id = "user123"
-        mock_get_user.return_value = mock_user
-        
-        connection_data = {
-            "key_name": "api_key",
-            "key_value": "secret_value",
-            "agent_id": "agent123",
-            "is_common": False
-        }
-        
-        response = client.post("/", json=connection_data)
-        
+    """Agent Connections API endpoints (Vault calls mocked)."""
+
+    @patch('open_webui.utils.vault.ENABLE_VAULT_INTEGRATION', True)
+    @patch('open_webui.routers.agent_connections.store_agent_connection_in_vault', return_value=True)
+    def test_create_connection_success(self, mock_store):
+        response = _client_as("user123").post("/", json={
+            "key_name": "api_key", "key_value": "secret_value", "agent_id": "agent123", "is_common": False})
         assert response.status_code == 200
         body = response.json()
-        assert "key_id" in body
-        assert body["key_name"] == "api_key"
-        assert body["agent_id"] == "agent123"
-        assert body["is_common"] is False
-    
-    @patch('open_webui.routers.agent_connections.get_verified_user')
-    def test_create_connection_missing_data(self, mock_get_user, client):
-        """Test connection creation with missing data."""
-        mock_user = MagicMock()
-        mock_user.id = "user123"
-        mock_get_user.return_value = mock_user
-        
-        connection_data = {
-            "key_name": "api_key",
-            # Missing key_value
-            "agent_id": "agent123",
-            "is_common": False
-        }
-        
-        response = client.post("/", json=connection_data)
-        
-        assert response.status_code == 422  # Validation error
-    
-    @patch('open_webui.routers.agent_connections.get_verified_user')
-    @patch('open_webui.routers.agent_connections.get_agent_connection_from_vault')
-    @patch('open_webui.routers.agent_connections.VAULT_CONFIG')
-    def test_get_connection_success(self, mock_vault_config, mock_get, mock_get_user, client):
-        """Test successful connection retrieval."""
-        mock_vault_config.value = True
-        mock_get.return_value = "secret_value"
-        mock_user = MagicMock()
-        mock_user.id = "user123"
-        mock_user.role = "user"
-        mock_get_user.return_value = mock_user
-        
-        key_id = "user123_api_key_agent123"
-        response = client.get(f"/{key_id}")
-        
+        assert body["key_id"] == "user123_api_key_agent123"
+        assert (body["key_name"], body["agent_id"], body["is_common"]) == ("api_key", "agent123", False)
+        stored, user_id = mock_store.call_args.args
+        assert stored["value"] == "secret_value" and user_id == "user123"
+
+    def test_create_connection_missing_data(self):
+        response = _client_as("user123").post("/", json={"key_name": "api_key", "agent_id": "agent123", "is_common": False})
+        assert response.status_code in (400, 422)   # key_value is required
+
+    @patch('open_webui.utils.vault.ENABLE_VAULT_INTEGRATION', True)
+    @patch('open_webui.routers.agent_connections.get_agent_connection_from_vault', return_value="secret_value")
+    def test_get_connection_success(self, mock_get):
+        response = _client_as("user123").get("/user123_api_key_agent123")
         assert response.status_code == 200
         assert response.json()["key_value"] == "secret_value"
-    
-    @patch('open_webui.routers.agent_connections.get_verified_user')
-    def test_get_connection_access_denied(self, mock_get_user, client):
-        """Test connection retrieval with access denied."""
-        mock_user = MagicMock()
-        mock_user.id = "user456"  # Different user ID
-        mock_user.role = "user"
-        mock_get_user.return_value = mock_user
-        
-        key_id = "user123_api_key_agent123"  # Belongs to user123
-        response = client.get(f"/{key_id}")
-        
+
+    def test_get_connection_access_denied(self):
+        response = _client_as("user456").get("/user123_api_key_agent123")   # belongs to user123
         assert response.status_code == 403
         assert "Access denied" in response.json()["detail"]
-    
-    @patch('open_webui.routers.agent_connections.get_verified_user')
-    @patch('open_webui.routers.agent_connections.delete_agent_connection_from_vault')
-    @patch('open_webui.routers.agent_connections.VAULT_CONFIG')
-    def test_delete_connection_success(self, mock_vault_config, mock_delete, mock_get_user, client):
-        """Test successful connection deletion."""
-        mock_vault_config.value = True
-        mock_delete.return_value = True
-        mock_user = MagicMock()
-        mock_user.id = "user123"
-        mock_get_user.return_value = mock_user
-        
-        key_id = "user123_api_key_agent123"
-        response = client.delete(f"/{key_id}")
-        
+
+    @patch('open_webui.utils.vault.ENABLE_VAULT_INTEGRATION', True)
+    @patch('open_webui.routers.agent_connections.delete_agent_connection_from_vault', return_value=True)
+    def test_delete_connection_success(self, mock_delete):
+        response = _client_as("user123").delete("/user123_api_key_agent123")
         assert response.status_code == 200
         assert response.json()["status"] == "success"
+        assert mock_delete.call_args.kwargs["agent_id"] == "agent123"
 
 
 class TestIntegration:

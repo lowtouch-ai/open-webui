@@ -147,46 +147,51 @@ except ImportError:
 if HAS_DEPS:
 
     @pytest.mark.asyncio
-    async def test_send_post_request_extra_headers_forwarded():
-        """send_post_request() merges extra_headers into the aiohttp call."""
+    async def test_ollama_send_request_forwards_ltai_headers():
+        """The Ollama route (what agentomatic serves) sends x-ltai-* headers from the browser request and from the
+        chat metadata (file / image URLs) on to the agent. Upstream 0.13 replaced send_post_request with send_request."""
+        from open_webui.routers import ollama
+
         captured = {}
 
-        async def fake_post(url, *, data, headers, ssl):
-            captured.update(headers)
-            resp = MagicMock()
-            resp.ok = True
-            resp.status = 200
+        class FakeResponse:
+            ok, status, headers, closed = True, 200, {}, False
 
-            async def _iter(_n):
-                yield b'{"done":true}'
+            def raise_for_status(self):
+                pass
 
-            resp.content.iter_chunked = _iter
-            return resp
+            async def json(self, **_):
+                return {"done": True}
 
-        with patch("aiohttp.ClientSession") as MockSession:
-            inst = MagicMock()
-            inst.post = fake_post
-            inst.__aenter__ = AsyncMock(return_value=inst)
-            inst.__aexit__  = AsyncMock(return_value=False)
-            MockSession.return_value = inst
+            def close(self):
+                pass
 
-            from open_webui.routers.ollama import send_post_request
+            def release(self):
+                pass
 
-            with (
-                patch("open_webui.routers.ollama.AIOHTTP_CLIENT_TIMEOUT", 60),
-                patch("open_webui.routers.ollama.AIOHTTP_CLIENT_SESSION_SSL", False),
-                patch("open_webui.routers.ollama.ENABLE_FORWARD_USER_INFO_HEADERS", False),
-            ):
-                await send_post_request(
-                    url="http://fake/api/chat",
-                    payload=b'{"model":"test"}',
-                    stream=False,
-                    key=None,
-                    extra_headers={"x-ltai-vault-keys": "COMMON/k1", "x-ltai-extra": "v"},
-                )
+        class FakeSession:
+            async def request(self, method, url, *, headers, **_):
+                captured.update(headers)
+                return FakeResponse()
+
+        incoming = MagicMock()
+        incoming.headers = {"x-ltai-vault-keys": "COMMON/k1", "x-ltai-client-timezone": "Asia/Kolkata"}
+        with (
+            patch("open_webui.routers.ollama.get_session", AsyncMock(return_value=FakeSession())),
+            patch("open_webui.utils.headers.ENABLE_FORWARD_USER_INFO_HEADERS", False),
+        ):
+            await ollama.send_request(
+                url="http://fake/api/chat",
+                payload=b'{"model":"test"}',
+                stream=False,
+                request=incoming,
+                metadata={"ltai_headers": {"x-ltai-file-urls": "http://files/a.pdf"}},
+            )
 
         assert captured.get("x-ltai-vault-keys") == "COMMON/k1"
-        assert captured.get("x-ltai-extra")      == "v"
+        assert captured.get("x-ltai-client-timezone") == "Asia/Kolkata"
+        assert captured.get("x-ltai-file-urls") == "http://files/a.pdf"
+        assert captured.get("Accept-Encoding") == "gzip, deflate"   # brotli fix
 
     @pytest.mark.asyncio
     async def test_get_headers_and_cookies_injects_ltai():
