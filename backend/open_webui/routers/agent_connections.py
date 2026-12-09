@@ -108,7 +108,7 @@ async def create_agent_connection(
                 raise HTTPException(status_code=500, detail="Failed to store key in Vault")
         
         # Log the operation
-        logger.info(f"Stored key {connection.key_name} for user {vault_user_id} (agent: {connection.agent_id or 'common' if connection.is_common else 'default'})")
+        logger.info(f"Stored key {connection.key_name} for user {vault_user_id} (agent: {'common' if connection.is_common else (connection.agent_id or 'default')})")
         
         # Generate a path-safe key ID using normalized underscore agent scope
         scope_for_id = (
@@ -493,7 +493,7 @@ async def delete_agent_connection(
             if not success:
                 raise HTTPException(status_code=500, detail="Failed to delete key from Vault")
         
-        logger.info(f"Deleted key {key_name} for user {user_id_from_key} (agent: {agent_id or 'common' if is_common else 'default'})")
+        logger.info(f"Deleted key {key_name} for user {user_id_from_key} (agent: {'common' if is_common else (agent_id or 'default')})")
         
         return {"status": "success"}
         
