@@ -218,6 +218,34 @@ class TestForgedVaultUserHeader:
         assert mock_get.call_args.kwargs["user_id"] == "someuser"
 
 
+class TestMixedCaseAgentScope:
+    """Vault paths are case-sensitive: a connection saved for 'APITestAgent' must be
+    listed, read and deleted under 'APITestAgent', not 'apitestagent'."""
+
+    @patch('open_webui.utils.vault.ENABLE_VAULT_INTEGRATION', True)
+    @patch('open_webui.routers.agent_connections.get_vault_client')
+    def test_list_keeps_vault_casing(self, mock_get_client):
+        vault = MagicMock()
+        vault.connect.return_value = True
+        vault.client.secrets.kv.v1.list_secrets.return_value = {"data": {"keys": ["APITestAgent", "COMMON"]}}
+        vault.client.secrets.kv.v1.read_secret.side_effect = lambda path, mount_point: {
+            "data": {"DELETEME": "x"} if path.endswith("APITestAgent") else {"SHARED": "y"}}
+        mock_get_client.return_value = vault
+        body = _client_as("u1").get("/").json()
+        by_name = {c["key_name"]: c for c in body}
+        assert by_name["DELETEME"]["key_id"] == "u1_DELETEME_APITestAgent"
+        assert by_name["DELETEME"]["agent_id"] == "APITestAgent"
+        assert by_name["SHARED"]["key_id"] == "u1_SHARED_common" and by_name["SHARED"]["is_common"]
+
+    @patch('open_webui.utils.vault.ENABLE_VAULT_INTEGRATION', True)
+    @patch('open_webui.routers.agent_connections.delete_agent_connection_from_vault', return_value=True)
+    def test_delete_uses_vault_casing(self, mock_delete):
+        response = _client_as("u1").delete("/u1_DELETEME_APITestAgent")
+        assert response.status_code == 200
+        assert mock_delete.call_args.kwargs["agent_id"] == "APITestAgent"
+        assert mock_delete.call_args.kwargs["is_common"] is False
+
+
 class TestIntegration:
     """Integration tests for the complete flow."""
     

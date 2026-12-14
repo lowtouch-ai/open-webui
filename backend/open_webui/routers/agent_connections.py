@@ -184,9 +184,11 @@ async def list_agent_connections(request: Request, user=Depends(get_verified_use
                                     if requested_items and not _is_requested_key(decoded_key_name, agent_scope_decoded, requested_items):
                                         continue
                                     is_common = agent_scope_decoded == "common"
-                                    agent_id = None if agent_scope_decoded in ["common", "default"] else agent_scope_decoded
-                                    # Use lowercase scope for key_id for consistency
-                                    key_id = f"{vault_user_id}_{decoded_key_name}_{agent_scope_decoded}"
+                                    agent_id = None if agent_scope_decoded in ["common", "default"] else agent_scope  # Vault casing
+                                    # key_id keeps Vault's original casing for agent scopes (Vault paths are
+                                    # case-sensitive, so a lowercased scope made get/update/delete miss the secret)
+                                    scope_for_id = agent_scope_decoded if agent_scope_decoded in ("common", "default") else agent_scope
+                                    key_id = f"{vault_user_id}_{decoded_key_name}_{scope_for_id}"
                                     connections.append(AgentConnectionResponse(
                                         key_id=key_id,
                                         key_name=decoded_key_name,
@@ -273,9 +275,11 @@ async def list_all_agent_connections(user=Depends(get_admin_user)):
                                         for key_name in data.keys():
                                             decoded_key_name = key_name
                                             is_common = agent_scope_decoded == "common"
-                                            agent_id = None if agent_scope_decoded in ["common", "default"] else agent_scope_decoded
-                                            # Use lowercase scope for key_id for consistency
-                                            key_id = f"{user_id}_{decoded_key_name}_{agent_scope_decoded}"
+                                            agent_id = None if agent_scope_decoded in ["common", "default"] else agent_scope  # Vault casing
+                                            # key_id keeps Vault's original casing for agent scopes (Vault paths are
+                                            # case-sensitive, so a lowercased scope made get/update/delete miss the secret)
+                                            scope_for_id = agent_scope_decoded if agent_scope_decoded in ("common", "default") else agent_scope
+                                            key_id = f"{user_id}_{decoded_key_name}_{scope_for_id}"
                                             connections.append(AgentConnectionResponse(
                                                 key_id=key_id,
                                                 key_name=decoded_key_name,
@@ -329,8 +333,8 @@ async def get_agent_connection(
             raise HTTPException(status_code=403, detail="Access denied")
         
         # Determine if it's a common key
-        is_common = agent_scope_decoded == "common"
-        agent_id = None if is_common or agent_scope_decoded == "default" else agent_scope_decoded
+        is_common = agent_scope_decoded.lower() == "common"
+        agent_id = None if is_common or agent_scope_decoded.lower() == "default" else agent_scope_decoded
         
         # Get from vault
         if vault_utils.ENABLE_VAULT_INTEGRATION:
@@ -387,8 +391,8 @@ async def update_agent_connection(
             raise HTTPException(status_code=403, detail="Access denied")
         
         # Get current values if not provided in update
-        is_common = agent_scope_decoded == "common"
-        agent_id = None if is_common or agent_scope_decoded == "default" else agent_scope_decoded
+        is_common = agent_scope_decoded.lower() == "common"
+        agent_id = None if is_common or agent_scope_decoded.lower() == "default" else agent_scope_decoded
         
         # Get current value if not updating it
         current_value = None
@@ -487,8 +491,8 @@ async def delete_agent_connection(
             raise HTTPException(status_code=403, detail="Access denied")
         
         # Determine scope
-        is_common = agent_scope_decoded == "common"
-        agent_id = None if is_common or agent_scope_decoded == "default" else agent_scope_decoded
+        is_common = agent_scope_decoded.lower() == "common"
+        agent_id = None if is_common or agent_scope_decoded.lower() == "default" else agent_scope_decoded
         
         # Delete from vault
         if vault_utils.ENABLE_VAULT_INTEGRATION:

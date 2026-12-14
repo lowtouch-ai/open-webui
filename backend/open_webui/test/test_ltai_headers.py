@@ -243,6 +243,33 @@ if HAS_DEPS:
         assert headers.get("x-ltai-vault-user") == expected
 
 
+    def test_attachment_headers_use_open_webui_file_urls():
+        """0.13 references uploads by file id; the agent gets Open WebUI file URLs."""
+        from open_webui.utils.headers import collect_ltai_attachment_headers
+
+        form = {
+            "files": [
+                {"type": "file", "id": "pdf-1", "url": "pdf-1", "content_type": "application/pdf"},
+                {"type": "collection", "id": "kb-1"},
+                {"type": "filesystem", "url": "/home/x/report.pdf"},
+            ],
+            "messages": [{"role": "user", "content": [
+                {"type": "text", "text": "what is this?"},
+                {"type": "image_url", "image_url": {"url": "img-1"}},
+                {"type": "image_url", "image_url": {"url": "https://example.com/a.png"}},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}},
+            ]}],
+        }
+        h = collect_ltai_attachment_headers(form, "http://owui:8080/")
+        assert h["x-ltai-file-urls"] == "http://owui:8080/api/v1/files/pdf-1/content"
+        assert h["x-ltai-image-urls"] == (
+            "http://owui:8080/api/v1/files/img-1/content,https://example.com/a.png")
+        assert h["x-ltai-image-data-count"] == "1"
+
+    def test_attachment_headers_empty_without_attachments():
+        from open_webui.utils.headers import collect_ltai_attachment_headers
+        assert collect_ltai_attachment_headers({"messages": [{"role": "user", "content": "hi"}]}, "http://x") == {}
+
 # ---------------------------------------------------------------------------
 # Standalone runner (no pytest required)
 # ---------------------------------------------------------------------------

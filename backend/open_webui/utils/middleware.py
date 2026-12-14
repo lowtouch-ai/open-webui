@@ -50,6 +50,7 @@ from open_webui.models.access_grants import AccessGrants
 from open_webui.models.chat_messages import ChatMessages
 from open_webui.models.chats import Chats
 from open_webui.models.config import Config
+from open_webui.utils.headers import collect_ltai_attachment_headers
 from open_webui.models.folders import Folders
 from open_webui.models.models import Models
 from open_webui.models.users import UserModel, Users
@@ -2307,6 +2308,16 @@ async def process_chat_payload(request, form_data, user, metadata, model):
             )  # Required to handle system prompt variables
         except Exception:
             pass
+
+    # lowtouch.ai: expose the chat's attachments to the agent as Open WebUI file URLs.
+    # Built here because 0.13 loads the history (and its files) from the DB above, and
+    # before the image file ids below are converted to base64.
+    if isinstance(metadata.get('ltai_headers'), dict):
+        try:
+            base_url = (await Config.get('webui.url')) or str(request.base_url)
+            metadata['ltai_headers'].update(collect_ltai_attachment_headers(form_data, base_url))
+        except Exception as e:
+            log.warning(f'[LTAI] could not build attachment headers: {e}')
 
     form_data = await convert_url_images_to_base64(form_data, user=user)
 

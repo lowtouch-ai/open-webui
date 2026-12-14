@@ -29,6 +29,55 @@ USER_GROUPS_PLACEHOLDERS = ('{{USER_GROUPS}}', '{{USER_GROUP_IDS}}')
 
 
 
+def _ltai_file_url(ref, base_url: str, file_id=None):
+    """An attachment reference as a URL the agent can use. 0.13 references uploads by
+    file id only (file.url == id), so those become <base>/api/v1/files/<id>/content.
+    Full http(s) links pass through; data: URIs and local paths give None."""
+    if isinstance(ref, str) and ref.startswith(('http://', 'https://')):
+        return ref
+    fid = file_id or ref
+    if isinstance(fid, str) and fid and '/' not in fid and ':' not in fid:
+        return f"{base_url.rstrip('/')}/api/v1/files/{fid}/content"
+    return None
+
+
+def collect_ltai_attachment_headers(form_data: dict, base_url: str) -> dict:
+    """x-ltai-file-urls / x-ltai-image-urls / x-ltai-image-data-count for the current chat."""
+    out = {}
+    file_urls = []
+    for f in form_data.get('files') or []:
+        if not isinstance(f, dict):
+            continue
+        if f.get('type') not in (None, 'file', 'doc', 'text') and not str(f.get('url', '')).startswith(('http://', 'https://')):
+            continue  # collections, notes, folders, filesystem items: not a single downloadable file
+        url = _ltai_file_url(f.get('url'), base_url, f.get('id'))
+        if url and url not in file_urls:
+            file_urls.append(url)
+    if file_urls:
+        out['x-ltai-file-urls'] = ','.join(file_urls)
+
+    image_urls = []
+    image_data_count = 0
+    for message in form_data.get('messages') or []:
+        content = message.get('content') if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            if isinstance(part, dict) and part.get('type') == 'image_url':
+                ref = (part.get('image_url') or {}).get('url')
+                if isinstance(ref, str) and ref.startswith('data:'):
+                    image_data_count += 1
+                    continue
+                url = _ltai_file_url(ref, base_url)
+                if url and url not in image_urls:
+                    image_urls.append(url)
+    if image_urls:
+        out['x-ltai-image-urls'] = ','.join(image_urls)
+    if image_data_count:
+        out['x-ltai-image-data-count'] = str(image_data_count)
+    return out
+
+
 def resolve_vault_user_id(request, user) -> Optional[str]:
     """Whose Vault credentials the agent should resolve. The browser sends
     X-LTAI-Vault-User, but a regular user could set it to someone else's id,
