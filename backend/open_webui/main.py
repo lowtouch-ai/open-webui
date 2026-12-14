@@ -252,7 +252,7 @@ from open_webui.utils.chat_variables import (
     normalize_chat_variables,
 )
 from open_webui.utils.embeddings import generate_embeddings
-from open_webui.utils.headers import get_headers_and_cookies
+from open_webui.utils.headers import get_headers_and_cookies, resolve_vault_user_id
 from open_webui.utils.images.connections import migrate_legacy_image_config
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.json_response import apply_orjson_http_json
@@ -1316,9 +1316,12 @@ async def chat_completion(
         approval_resume = getattr(request.state, 'tool_approval_resume', None)
 
         # Extract LTAI headers (only headers starting with x-ltai-)
-        vault_user_id = request.headers.get('x-ltai-vault-user')
+        # X-LTAI-Vault-User picks whose Vault credentials the agent resolves, so it
+        # comes from the authenticated user, never the browser (admins may override).
+        vault_user_id = resolve_vault_user_id(request, user)
         vault_keys = request.headers.get('x-ltai-vault-keys')
         ltai_headers = {k: v for k, v in request.headers.items() if k.lower().startswith('x-ltai-')}
+        ltai_headers['x-ltai-vault-user'] = vault_user_id
         log.info(f'[LTAI] incoming ltai headers (keys): {list(ltai_headers.keys())}')
 
         # Expose file URLs and image references from the current chat to the agent

@@ -152,6 +152,72 @@ class TestAgentConnectionsAPI:
         assert mock_delete.call_args.kwargs["agent_id"] == "agent123"
 
 
+class TestForgedVaultUserHeader:
+    """X-LTAI-Vault-User must not let a regular user reach another user's Vault path."""
+
+    FORGED = {"X-LTAI-Vault-User": "victim"}
+
+    @patch('open_webui.utils.vault.ENABLE_VAULT_INTEGRATION', True)
+    @patch('open_webui.routers.agent_connections.get_agent_connection_from_vault', return_value="own_value")
+    def test_get_ignores_forged_header(self, mock_get):
+        response = _client_as("attacker").get("/attacker_SOMEKEY_common", headers=self.FORGED)
+        assert response.status_code == 200
+        assert mock_get.call_args.kwargs["user_id"] == "attacker"
+
+    @patch('open_webui.utils.vault.ENABLE_VAULT_INTEGRATION', True)
+    @patch('open_webui.routers.agent_connections.store_agent_connection_in_vault', return_value=True)
+    @patch('open_webui.routers.agent_connections.get_agent_connection_from_vault', return_value="old")
+    def test_put_ignores_forged_header(self, mock_get, mock_store):
+        response = _client_as("attacker").put(
+            "/attacker_SOMEKEY_common", json={"key_value": "new"}, headers=self.FORGED)
+        assert response.status_code == 200
+        assert mock_store.call_args.args[1] == "attacker"
+
+    @patch('open_webui.utils.vault.ENABLE_VAULT_INTEGRATION', True)
+    @patch('open_webui.routers.agent_connections.delete_agent_connection_from_vault', return_value=True)
+    def test_delete_ignores_forged_header(self, mock_delete):
+        response = _client_as("attacker").delete("/attacker_SOMEKEY_common", headers=self.FORGED)
+        assert response.status_code == 200
+        assert mock_delete.call_args.kwargs["user_id"] == "attacker"
+
+    @patch('open_webui.utils.vault.ENABLE_VAULT_INTEGRATION', True)
+    @patch('open_webui.routers.agent_connections.store_agent_connection_in_vault', return_value=True)
+    def test_create_ignores_forged_header(self, mock_store):
+        response = _client_as("attacker").post("/", json={
+            "key_name": "k", "key_value": "v", "is_common": True}, headers=self.FORGED)
+        assert response.status_code == 200
+        assert mock_store.call_args.args[1] == "attacker"
+
+    @patch('open_webui.utils.vault.ENABLE_VAULT_INTEGRATION', True)
+    @patch('open_webui.routers.agent_connections.get_vault_client')
+    def test_list_ignores_forged_header(self, mock_get_client):
+        vault = MagicMock()
+        vault.connect.return_value = True
+        vault.client.secrets.kv.v1.list_secrets.return_value = {"data": {"keys": []}}
+        mock_get_client.return_value = vault
+        response = _client_as("attacker").get("/", headers=self.FORGED)
+        assert response.status_code == 200
+        assert vault.client.secrets.kv.v1.list_secrets.call_args.kwargs["path"] == "users/attacker"
+
+    def test_other_users_key_id_still_denied(self):
+        response = _client_as("attacker").get("/victim_SOMEKEY_common", headers=self.FORGED)
+        assert response.status_code == 403
+
+    @patch('open_webui.utils.vault.ENABLE_VAULT_INTEGRATION', True)
+    @patch('open_webui.routers.agent_connections.get_agent_connection_from_vault', return_value="v")
+    def test_admin_may_use_header(self, mock_get):
+        response = _client_as("admin1", role="admin").get("/admin1_SOMEKEY_common", headers=self.FORGED)
+        assert response.status_code == 200
+        assert mock_get.call_args.kwargs["user_id"] == "victim"
+
+    @patch('open_webui.utils.vault.ENABLE_VAULT_INTEGRATION', True)
+    @patch('open_webui.routers.agent_connections.get_agent_connection_from_vault', return_value="v")
+    def test_admin_without_header_uses_key_owner(self, mock_get):
+        response = _client_as("admin1", role="admin").get("/someuser_SOMEKEY_common")
+        assert response.status_code == 200
+        assert mock_get.call_args.kwargs["user_id"] == "someuser"
+
+
 class TestIntegration:
     """Integration tests for the complete flow."""
     

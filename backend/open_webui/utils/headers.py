@@ -28,6 +28,19 @@ log = logging.getLogger(__name__)
 USER_GROUPS_PLACEHOLDERS = ('{{USER_GROUPS}}', '{{USER_GROUP_IDS}}')
 
 
+
+def resolve_vault_user_id(request, user) -> Optional[str]:
+    """Whose Vault credentials the agent should resolve. The browser sends
+    X-LTAI-Vault-User, but a regular user could set it to someone else's id,
+    so only admins may override it; everyone else always gets their own id."""
+    if user is None:
+        return None
+    if getattr(user, 'role', None) == 'admin':
+        hdrs = getattr(request, 'headers', None) or {}
+        return hdrs.get('x-ltai-vault-user') or user.id
+    return user.id
+
+
 def normalize_bearer_token(token: Any) -> str:
     return token.strip() if isinstance(token, str) else token or ''
 
@@ -240,10 +253,14 @@ async def get_headers_and_cookies(
     model_id = model.get('id') if isinstance(model, dict) else model
     for k, v in (getattr(request, 'headers', None) or {}).items():
         if k.lower().startswith('x-ltai-'):
+            if k.lower() == 'x-ltai-vault-user':
+                continue  # set below from the authenticated user, never trusted from the client
             if k.lower() == 'x-ltai-vault-keys' and model_id:
                 headers[k] = sanitize_vault_keys_header(v, model_id)
             else:
                 headers[k] = v
+    if user is not None:
+        headers['x-ltai-vault-user'] = resolve_vault_user_id(request, user)
 
     # Headers derived by the chat handler (e.g. x-ltai-file-urls, x-ltai-image-urls)
     present = {k.lower() for k in headers}

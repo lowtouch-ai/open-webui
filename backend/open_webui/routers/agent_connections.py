@@ -20,6 +20,15 @@ from loguru import logger
 router = APIRouter()
 
 
+def _vault_user(request: Request, user, fallback: Optional[str] = None) -> str:
+    """Whose Vault path to use. Never trust X-LTAI-Vault-User from a regular
+    user (any logged-in user could otherwise read, change or delete another
+    user's secrets); only admins may act for another user via the header."""
+    if getattr(user, "role", None) == "admin":
+        return request.headers.get("x-ltai-vault-user") or fallback or user.id
+    return user.id
+
+
 def _parse_requested_items(raw_keys: Optional[str]) -> Optional[set[str]]:
     """Return a set of slash-formatted header items from X-LTAI-Vault-Keys.
 
@@ -101,7 +110,7 @@ async def create_agent_connection(
         }
         
         # Store in vault if enabled
-        vault_user_id = request.headers.get('x-ltai-vault-user') or user.id
+        vault_user_id = _vault_user(request, user)
         if vault_utils.ENABLE_VAULT_INTEGRATION:
             success = store_agent_connection_in_vault(vault_connection, vault_user_id)
             if not success:
@@ -146,7 +155,7 @@ async def list_agent_connections(request: Request, user=Depends(get_verified_use
             if vault_client and vault_client.connect():
                 try:
                     # Determine target vault user and requested keys
-                    vault_user_id = request.headers.get('x-ltai-vault-user') or user.id
+                    vault_user_id = _vault_user(request, user)
                     raw_keys = request.headers.get('x-ltai-vault-keys')
                     requested_items = _parse_requested_items(raw_keys)
 
@@ -327,7 +336,7 @@ async def get_agent_connection(
         if vault_utils.ENABLE_VAULT_INTEGRATION:
             value = get_agent_connection_from_vault(
                 name=key_name,
-                user_id=request.headers.get('x-ltai-vault-user') or user_id_from_key,
+                user_id=_vault_user(request, user, user_id_from_key),
                 is_common=is_common,
                 agent_id=agent_id
             )
@@ -386,7 +395,7 @@ async def update_agent_connection(
         if not connection.key_value and vault_utils.ENABLE_VAULT_INTEGRATION:
             current_value = get_agent_connection_from_vault(
                 name=current_key_name,
-                user_id=request.headers.get('x-ltai-vault-user') or user_id_from_key,
+                user_id=_vault_user(request, user, user_id_from_key),
                 is_common=is_common,
                 agent_id=agent_id
             )
@@ -409,7 +418,7 @@ async def update_agent_connection(
             if vault_utils.ENABLE_VAULT_INTEGRATION:
                 delete_agent_connection_from_vault(
                     name=current_key_name,
-                    user_id=request.headers.get('x-ltai-vault-user') or user_id_from_key,
+                    user_id=_vault_user(request, user, user_id_from_key),
                     is_common=is_common,
                     agent_id=agent_id
                 )
@@ -423,7 +432,7 @@ async def update_agent_connection(
         }
         
         if vault_utils.ENABLE_VAULT_INTEGRATION:
-            vault_user_id = request.headers.get('x-ltai-vault-user') or user_id_from_key
+            vault_user_id = _vault_user(request, user, user_id_from_key)
             success = store_agent_connection_in_vault(vault_connection, vault_user_id)
             if not success:
                 raise HTTPException(status_code=500, detail="Failed to update key in Vault")
@@ -485,7 +494,7 @@ async def delete_agent_connection(
         if vault_utils.ENABLE_VAULT_INTEGRATION:
             success = delete_agent_connection_from_vault(
                 name=key_name,
-                user_id=request.headers.get('x-ltai-vault-user') or user_id_from_key,
+                user_id=_vault_user(request, user, user_id_from_key),
                 is_common=is_common,
                 agent_id=agent_id
             )

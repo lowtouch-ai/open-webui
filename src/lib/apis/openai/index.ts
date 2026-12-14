@@ -377,12 +377,14 @@ export const chatCompletion = async (
 		headers['X-LTAI-Vault-Keys'] = vaultKeys;
 	}
 
-	// Log outgoing headers (sanitized) and agentId for debugging
-	console.log('[VaultKeys] chatCompletion headers:', {
-		agentId,
-		vaultUser: headers['X-LTAI-Vault-User'],
-		vaultKeys: headers['X-LTAI-Vault-Keys'] ?? '(none)'
-	});
+	// Debug log of the vault headers (user id, key names): dev builds only
+	if (import.meta.env.DEV) {
+		console.log('[VaultKeys] chatCompletion headers:', {
+			agentId,
+			vaultUser: headers['X-LTAI-Vault-User'],
+			vaultKeys: headers['X-LTAI-Vault-Keys'] ?? '(none)'
+		});
+	}
 
 	const res = await fetch(`${url}/chat/completions`, {
 		signal: controller.signal,
@@ -434,16 +436,19 @@ export const generateOpenAIChatCompletion = async (
 		headers['X-LTAI-Vault-Keys'] = vaultKeys;
 	}
 
-	// Log outgoing headers (sanitized) and agentId for debugging
-	console.log('[VaultKeys] generateOpenAIChatCompletion headers:', {
-		agentId,
-		vaultUser: headers['X-LTAI-Vault-User'],
-		vaultKeys: headers['X-LTAI-Vault-Keys'] ?? '(none)'
-	});
+	// Debug log of the vault headers (user id, key names): dev builds only
+	if (import.meta.env.DEV) {
+		console.log('[VaultKeys] generateOpenAIChatCompletion headers:', {
+			agentId,
+			vaultUser: headers['X-LTAI-Vault-User'],
+			vaultKeys: headers['X-LTAI-Vault-Keys'] ?? '(none)'
+		});
+	}
 
 	const res = await fetch(`${url}/chat/completions`, {
 		method: 'POST',
 		headers,
+		credentials: 'include',
 		body: JSON.stringify(body)
 	})
 		.then(async (res) => {

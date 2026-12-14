@@ -218,7 +218,29 @@ if HAS_DEPS:
             )
 
         assert headers.get("x-ltai-vault-keys") == "COMMON/key1"
-        assert headers.get("x-ltai-vault-user") == "user-99"
+        # No authenticated user: the client's X-LTAI-Vault-User is not forwarded
+        assert "x-ltai-vault-user" not in headers
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("role,expected", [("user", "me"), ("admin", "user-99")])
+    async def test_get_headers_and_cookies_vault_user_from_auth(role, expected):
+        """A regular user's forged X-LTAI-Vault-User is replaced by their own id; admins may override."""
+        from open_webui.routers.openai import get_headers_and_cookies
+
+        req = MagicMock()
+        req.headers = {"x-ltai-vault-user": "user-99", "authorization": "Bearer tok"}
+        req.cookies = {}
+        req.state.token = MagicMock(credentials="tok")
+        user = MagicMock()
+        user.id, user.role = "me", role
+
+        with patch("open_webui.routers.openai.ENABLE_FORWARD_USER_INFO_HEADERS", False):
+            headers, _ = await get_headers_and_cookies(
+                request=req, url="http://fake", key="k",
+                config={"auth_type": "bearer"}, metadata=None, user=user,
+            )
+
+        assert headers.get("x-ltai-vault-user") == expected
 
 
 # ---------------------------------------------------------------------------
