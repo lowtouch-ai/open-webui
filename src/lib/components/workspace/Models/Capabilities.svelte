@@ -76,7 +76,8 @@
 	export let functionCalling: string | null = null;
 	$: effectiveCapabilities = {
 		...capabilities,
-		file_context: capabilities.file_context ?? functionCalling === 'legacy'
+		// lowtouch.ai: on unless turned off (backend: is_file_context_enabled)
+		file_context: capabilities.file_context ?? true
 	};
 
 	export let defaultFeatureIds: string[] = [];

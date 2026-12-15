@@ -621,11 +621,11 @@ async def get_tools(request: Request, tool_ids: list[str], user: UserModel, extr
 
 
 def is_file_context_enabled(model: dict, metadata: dict) -> bool:
-    # Calls without a session get no file tools, so they need the file text.
-    return (model.get('info', {}).get('meta', {}).get('capabilities') or {}).get(
-        'file_context',
-        metadata.get('params', {}).get('function_calling') == 'legacy' or not metadata.get('session_id'),
-    )
+    # lowtouch.ai: on unless the model's File Context capability is turned off. Upstream
+    # defaults it off for browser chats with native function calling and lets the model
+    # read files with the built-in file tools, but our agents (agentomatic) don't use those
+    # tools, so they would never see an uploaded file's text. On, as before 0.13.
+    return (model.get('info', {}).get('meta', {}).get('capabilities') or {}).get('file_context', True)
 
 
 def get_attached_knowledge(model: dict, metadata: dict) -> list[dict]:
