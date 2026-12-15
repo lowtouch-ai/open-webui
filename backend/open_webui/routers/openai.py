@@ -1245,6 +1245,16 @@ async def embeddings(request: Request, form_data: dict, user):
             await cleanup_response(r, session)
 
 
+# Upstream response headers not passed on by /responses streaming
+RESPONSES_DROP_HEADERS = {
+    "content-encoding",
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "keep-alive",
+}
+
+
 class ResponsesForm(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -1328,7 +1338,9 @@ async def responses(
             method="POST",
             url=request_url,
             data=body,
-            headers=headers,
+            # No brotli, as in the GET requests above: with aiohttp 3.13.3 + Brotli 1.1.0
+            # a br-encoded reply can't be decoded (ClientPayloadError after a 200).
+            headers={**headers, "Accept-Encoding": "gzip, deflate"},
             cookies=cookies,
             ssl=AIOHTTP_CLIENT_SESSION_SSL,
         )
@@ -1339,7 +1351,13 @@ async def responses(
             return StreamingResponse(
                 stream_wrapper(r, session),
                 status_code=r.status,
-                headers=dict(r.headers),
+                # aiohttp has already decoded the body: don't pass on the upstream's
+                # encoding, length or connection headers.
+                headers={
+                    k: v
+                    for k, v in r.headers.items()
+                    if k.lower() not in RESPONSES_DROP_HEADERS
+                },
             )
         else:
             try:
@@ -1347,20 +1365,17 @@ async def responses(
             except Exception:
                 response_data = await r.text()
 
-            if r.status >= 400:
-                if isinstance(response_data, (dict, list)):
-                    return JSONResponse(status_code=r.status, content=response_data)
-                else:
-                    return PlainTextResponse(
-                        status_code=r.status, content=response_data
-                    )
-
-            return response_data
+            # Pass the provider's status and body through as they are.
+            if isinstance(response_data, (dict, list)):
+                return JSONResponse(status_code=r.status, content=response_data)
+            return PlainTextResponse(status_code=r.status, content=response_data)
 
     except Exception as e:
         log.exception(e)
+        # r.status alone is wrong here: if the provider answered 200 and reading the
+        # body failed, the error would go out with status 200.
         raise HTTPException(
-            status_code=r.status if r else 500,
+            status_code=r.status if r is not None and r.status >= 400 else 500,
             detail="Open WebUI: Server Connection Error",
         )
     finally:
