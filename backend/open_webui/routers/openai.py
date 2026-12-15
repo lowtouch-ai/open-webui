@@ -1975,8 +1975,10 @@ async def responses(
         raise
     except Exception as e:
         log.exception(e)
+        # r.status alone is wrong here: if the provider answered 200 and reading the
+        # body failed, the error would go out with status 200.
         raise HTTPException(
-            status_code=r.status if r else 500,
+            status_code=r.status if r is not None and r.status >= 400 else 500,
             detail=ERROR_MESSAGES.SERVER_CONNECTION_ERROR,
         )
     finally:
