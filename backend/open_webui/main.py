@@ -1689,6 +1689,21 @@ async def embeddings(
     return await generate_embeddings(request, form_data, user)
 
 
+@app.post("/api/responses")
+@app.post("/api/v1/responses")  # Same as /api/v1/chat/completions: OpenAI-style base URL
+async def responses_api(
+    request: Request,
+    form_data: openai.ResponsesForm,
+    user=Depends(get_verified_user),
+):
+    """
+    OpenAI Responses API at the same base URL as /api/chat/completions, so clients
+    (e.g. LangChain ChatOpenAI with use_responses_api=True and base_url .../api)
+    reach it with the same API key. Same handler as /openai/responses.
+    """
+    return await openai.responses(request, form_data, user)
+
+
 @app.post("/api/chat/completions")
 @app.post("/api/v1/chat/completions")  # Experimental: Compatibility with OpenAI API
 async def chat_completion(
