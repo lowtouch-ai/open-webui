@@ -97,14 +97,37 @@ def connection(upstream, monkeypatch):
     async def fake_get_all_models(request, user=None):
         return {}
 
+    from open_webui.utils import session_pool
+
+    real_cleanup = session_pool.cleanup_response
+
+    async def cleanup_and_close_session(response, session=None):
+        # The test client runs every request on its own event loop, so close the shared
+        # aiohttp session at the end of the request, on that loop, instead of leaking it.
+        await real_cleanup(response, session)
+        await session_pool.close_session()
+
     monkeypatch.setattr('open_webui.routers.openai.get_openai_connection', fake_get_openai_connection)
     monkeypatch.setattr('open_webui.routers.openai.get_all_models', fake_get_all_models)
+    monkeypatch.setattr('open_webui.routers.openai.cleanup_response', cleanup_and_close_session)
     monkeypatch.setattr('open_webui.utils.session_pool._session', None)
-    return state
+    yield state
+    assert session_pool._session is None, 'aiohttp session left open'
 
 
 @pytest.fixture
-def client(app, upstream, connection):
+def passthrough(monkeypatch):
+    """Set ENABLE_OPENAI_API_PASSTHROUGH for the test, whatever the environment says."""
+
+    def set_flag(value: bool):
+        monkeypatch.setattr('open_webui.routers.openai.ENABLE_OPENAI_API_PASSTHROUGH', value)
+
+    set_flag(False)  # the 0.13.5 default
+    return set_flag
+
+
+@pytest.fixture
+def client(app, upstream, connection, passthrough):
     from open_webui.utils.auth import get_verified_user
 
     app.state.OPENAI_MODELS = {}
@@ -115,10 +138,25 @@ def client(app, upstream, connection):
     app.dependency_overrides.pop(get_verified_user, None)
 
 
-def test_passthrough_is_off():
-    from open_webui.env import ENABLE_OPENAI_API_PASSTHROUGH
+def test_passthrough_default_is_off(monkeypatch):
+    import importlib
 
-    assert ENABLE_OPENAI_API_PASSTHROUGH is False
+    import open_webui.env as env
+
+    monkeypatch.delenv('ENABLE_OPENAI_API_PASSTHROUGH', raising=False)
+    try:
+        assert importlib.reload(env).ENABLE_OPENAI_API_PASSTHROUGH is False
+    finally:
+        monkeypatch.undo()
+        importlib.reload(env)
+
+
+@pytest.mark.parametrize('flag', [False, True])
+def test_embeddings_route_whatever_the_passthrough_flag(client, upstream, passthrough, flag):
+    passthrough(flag)
+    r = client.post('/openai/embeddings', json={'model': EMBED_MODEL, 'input': 'hello'})
+    assert r.status_code == 200, r.text
+    assert len(upstream.calls) == 1
 
 
 def test_embeddings_forwarded(client, upstream):
@@ -137,6 +175,13 @@ def test_embeddings_list_input_and_extra_fields(client, upstream):
     assert r.status_code == 200, r.text
     assert len(r.json()['data']) == 2
     assert upstream.calls[-1]['body'] == body
+
+
+@pytest.mark.parametrize('body', [{'input': 'hello'}, {}])
+def test_missing_model_is_422(client, upstream, body):
+    r = client.post('/openai/embeddings', json=body)
+    assert r.status_code == 422
+    assert upstream.calls == []
 
 
 def test_other_openai_paths_still_blocked(client, upstream):
