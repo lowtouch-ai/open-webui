@@ -1843,12 +1843,20 @@ async def embeddings(request: Request, form_data: dict, user):
     except Exception as e:
         log.exception(e)
         raise HTTPException(
-            status_code=r.status if r else 500,
+            status_code=r.status if r is not None and r.status >= 400 else 500,
             detail=ERROR_MESSAGES.SERVER_CONNECTION_ERROR,
         )
     finally:
         if not streaming:
             await cleanup_response(r)
+
+
+# lowtouch.ai: /openai/embeddings worked on 0.8.5 through the /openai/{path} passthrough, which
+# 0.13 turns off by default (ENABLE_OPENAI_API_PASSTHROUGH). A dedicated route keeps it working
+# with the passthrough off. Registered before the passthrough, so it takes precedence.
+@router.post('/embeddings')
+async def embeddings_route(request: Request, form_data: dict, user=Depends(get_verified_user)):
+    return await embeddings(request, form_data, user)
 
 
 class ResponsesForm(BaseModel):
